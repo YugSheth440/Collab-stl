@@ -115,3 +115,37 @@ bash scripts/ours.sh commonsense 5
 
 This will run all STL phases for 5 iterations on the specified domain.
 
+---
+
+## 🤝 Collaborative See-Think-Learn (C-STL) Extension
+
+C-STL extends STL with a bounded multi-agent, evidence-based debate protocol (`Agent A` primary reasoner, `Agent B` independent reasoner & challenger, `Agent C` evidence adjudicator, and a provenance-preserving `EvidenceLedger`) before constructing STL-compatible positive and negative training sets. Original `stl/` and `scripts/` files remain untouched.
+
+### Setup (Local / Mocked Testing)
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]"
+.venv/Scripts/python -m pytest -v
+```
+
+For real `Qwen2.5-VL-3B-Instruct` inference on a 16 GB GPU (Phase C+), install optional GPU dependencies (`pip install -e ".[gpu]"`).
+
+### Smoke Test (Mock Backend)
+
+Run a single mocked M3CoT example through the full debate, dataset-build, and evaluation pipeline:
+
+```bash
+python -m cstl.cli debate --config configs/cstl.yaml --input tests/fixtures/m3cot_sample.jsonl --limit 1 --output-dir outputs/smoke_mock
+python -m cstl.cli build-dataset --config configs/cstl.yaml --debate-results outputs/smoke_mock/debate_results.jsonl --questions tests/fixtures/m3cot_sample.jsonl --gold-answers tests/fixtures/correct_answers_sample.json --output-dir outputs/smoke_mock
+python -m cstl.cli evaluate --config configs/cstl.yaml --predictions outputs/smoke_mock/debate_results.jsonl --gold-answers tests/fixtures/correct_answers_sample.json --output outputs/smoke_mock/eval_report.json
+```
+
+### Configuration, Limitations, and Reproducibility
+
+- **Config:** See `configs/cstl.yaml` (`mode`, `model`, `generation`, `debate`, `acceptance`, `data`, `output`).
+- **Role diversity vs. model independence:** Sequential execution of one loaded checkpoint (`Qwen/Qwen2.5-VL-3B-Instruct`) with isolated role prompts provides role diversity, not independent model weights. This is recorded in `run_metadata.json` and every `CollaborativeRationale` record.
+- **Uncalibrated confidence:** Model-reported confidence is an uncalibrated self-report and is disabled (`min_adjudicator_confidence: 0.0`) by default; tune acceptance thresholds on a validation split before scaling.
+- **Gold-label isolation:** Gold answers are never passed to agents, the debate controller, or the adjudicator; they enter only dataset-side filtering (`PositiveRationaleBuilder`, `NegativeRationaleBuilder`) and evaluation (`cstl/evaluation/`).
+
+

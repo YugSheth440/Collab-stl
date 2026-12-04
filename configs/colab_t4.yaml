@@ -1,0 +1,47 @@
+# Google Colab T4 (16 GB VRAM) configuration for Phase C smoke & small validation runs
+# Uses float16 (T4 Turing Tensor Cores) and bounded image pixels to prevent OOM.
+
+mode: cstl_debate
+
+model:
+  backend: qwen25_vl
+  model_name_or_path: Qwen/Qwen2.5-VL-3B-Instruct
+  revision: main
+  device: auto
+  dtype: float16
+  max_image_size: 512
+  min_pixels: 200704   # 256 * 28 * 28
+  max_pixels: 401408   # 512 * 28 * 28
+  load_in_4bit: false  # Set true if VRAM gets tight with longer contexts
+  role_diversity_note: "Single checkpoint invoked sequentially across roles with isolated histories."
+
+generation:
+  max_new_tokens: 512
+  temperature: 0.2
+  top_p: 0.9
+  do_sample: false
+  repair_retries: 1
+
+debate:
+  max_rounds: 1
+  allow_early_stop: false
+  no_debate_selection: adjudicator_or_confidence
+
+acceptance:
+  require_non_uncertain: true
+  min_supporting_evidence: 1
+  forbid_leaked_unsupported_claims: true
+  max_unsupported_claims: null
+  min_adjudicator_confidence: 0.0
+  include_negative_debate_context: true
+
+data:
+  questions_file: playground/data/folder/questions_train_commonsense.jsonl
+  correct_answers_file: playground/data/folder/correct_answers_train.json
+  image_root: .
+  limit: 5
+
+output:
+  output_dir: outputs/colab_smoke
+  logging_level: INFO
+  seed: 42
