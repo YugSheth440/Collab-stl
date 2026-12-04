@@ -6,7 +6,30 @@ from cstl.config import GenerationConfig
 from cstl.agents.reasoning_agent import ReasoningAgent
 from cstl.model.mock_vlm import MockVLM
 from cstl.schemas import SampleInput, ChoiceOption
+from cstl.debate.debate_controller import parse_original_stl_response
 
+
+def test_parse_original_stl_response():
+    raw_text = """
+    ###CAPTION: A mobile phone with a visible camera lens.
+    ###REASONING: The camera lens indicates that the phone can take pictures.
+    ###CONCLUSION: (a)
+    """
+
+    prompt = """
+    Question: What can the phone be used for?
+    (a) Taking pictures
+    (b) Playing music
+    (c) Making coffee
+    """
+
+    caption, rationale, choice = parse_original_stl_response(
+        raw_text, prompt
+    )
+
+    assert caption != ""
+    assert rationale != ""
+    assert choice == "(a)"
 
 def _sample() -> SampleInput:
     return SampleInput(
