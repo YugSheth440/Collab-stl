@@ -103,83 +103,83 @@ class DebateController:
         raise ValueError(f"Unsupported mode: {mode}")
 
     
-def _run_original_stl(
-    self, sample: SampleInput, image: Any
-) -> CollaborativeRationale:
-    prompt = build_stl_positive_prompt(sample.format_question_and_choices())
-    version = PROMPT_VERSIONS["stl_positive"]
+    def _run_original_stl(
+        self, sample: SampleInput, image: Any
+    ) -> CollaborativeRationale:
+        prompt = build_stl_positive_prompt(sample.format_question_and_choices())
+        version = PROMPT_VERSIONS["stl_positive"]
 
-    # First generation: original STL prompt
-    result = self.vlm.generate(
-        image=image,
-        prompt=prompt,
-        generation_config=self.config.generation,
-        conversation_context=None,
-        prompt_version=version,
-        role_tag="stl_positive",
-    )
-
-    raw_text = result.text
-    caption, rationale, choice = parse_original_stl_response(
-        raw_text, prompt
-    )
-
-    metadata = [result.metadata]
-
-    # Retry only when one or more required sections are missing.
-    if not (caption and rationale and choice):
-        repair_prompt = (
-            prompt
-            + "\n\n"
-            + "IMPORTANT: Your previous response was incomplete. "
-            + "Return a complete response containing all three sections: "
-            + "###CAPTION:, ###REASONING:, and ###CONCLUSION:. "
-            + "Preserve the original question and choices. "
-            + "Provide a concise image-grounded caption, "
-            + "a concise evidence-based rationale, and exactly one "
-            + "final choice label in the conclusion, such as (a), (b), "
-            + "(c), or (d). Do not omit any section."
-        )
-
-        retry_result = self.vlm.generate(
+        # First generation: original STL prompt
+        result = self.vlm.generate(
             image=image,
-            prompt=repair_prompt,
+            prompt=prompt,
             generation_config=self.config.generation,
             conversation_context=None,
-            prompt_version=f"{version}_retry",
-            role_tag="stl_positive_retry",
+            prompt_version=version,
+            role_tag="stl_positive",
         )
 
-        retry_caption, retry_rationale, retry_choice = (
-            parse_original_stl_response(
-                retry_result.text, repair_prompt
+        raw_text = result.text
+        caption, rationale, choice = parse_original_stl_response(
+            raw_text, prompt
+        )
+
+        metadata = [result.metadata]
+
+        # Retry only when one or more required sections are missing.
+        if not (caption and rationale and choice):
+            repair_prompt = (
+                prompt
+                + "\n\n"
+                + "IMPORTANT: Your previous response was incomplete. "
+                + "Return a complete response containing all three sections: "
+                + "###CAPTION:, ###REASONING:, and ###CONCLUSION:. "
+                + "Preserve the original question and choices. "
+                + "Provide a concise image-grounded caption, "
+                + "a concise evidence-based rationale, and exactly one "
+                + "final choice label in the conclusion, such as (a), (b), "
+                + "(c), or (d). Do not omit any section."
             )
+
+            retry_result = self.vlm.generate(
+                image=image,
+                prompt=repair_prompt,
+                generation_config=self.config.generation,
+                conversation_context=None,
+                prompt_version=f"{version}_retry",
+                role_tag="stl_positive_retry",
+            )
+
+            retry_caption, retry_rationale, retry_choice = (
+                parse_original_stl_response(
+                    retry_result.text, repair_prompt
+                )
+            )
+
+            metadata.append(retry_result.metadata)
+
+            # Use the retry only if it provides a complete valid response.
+            if retry_caption and retry_rationale and retry_choice:
+                caption = retry_caption
+                rationale = retry_rationale
+                choice = retry_choice
+
+        return CollaborativeRationale(
+            question_id=sample.question_id,
+            image_path=sample.image_path,
+            category=sample.category,
+            mode="original_stl",
+            model_name=self.vlm.model_name,
+            role_diversity_note=self.config.model.role_diversity_note,
+            prompt_versions={"stl_positive": version},
+            final_caption=caption,
+            final_rationale=rationale,
+            final_answer=choice,
+            rounds_executed=0,
+            call_metadata=metadata,
+            error=None if (caption and rationale and choice)
+            else "Failed to parse STL sections after retry",
         )
-
-        metadata.append(retry_result.metadata)
-
-        # Use the retry only if it provides a complete valid response.
-        if retry_caption and retry_rationale and retry_choice:
-            caption = retry_caption
-            rationale = retry_rationale
-            choice = retry_choice
-
-    return CollaborativeRationale(
-        question_id=sample.question_id,
-        image_path=sample.image_path,
-        category=sample.category,
-        mode="original_stl",
-        model_name=self.vlm.model_name,
-        role_diversity_note=self.config.model.role_diversity_note,
-        prompt_versions={"stl_positive": version},
-        final_caption=caption,
-        final_rationale=rationale,
-        final_answer=choice,
-        rounds_executed=0,
-        call_metadata=metadata,
-        error=None if (caption and rationale and choice)
-        else "Failed to parse STL sections after retry",
-    )
 
 
     def _run_multi_agent_no_debate(self, sample: SampleInput, image: Any) -> CollaborativeRationale:
