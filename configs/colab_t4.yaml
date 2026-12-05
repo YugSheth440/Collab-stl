@@ -42,7 +42,7 @@ data:
   questions_file: playground/data/folder/questions_train_commonsense.jsonl
   correct_answers_file: playground/data/folder/correct_answers_train.json
   image_root: .
-  limit: 5
+  limit: null  # no cap; pass --limit on the CLI for smoke tests
 
 output:
   output_dir: outputs/colab_smoke
