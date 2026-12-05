@@ -14,6 +14,7 @@ RunMode = Literal[
     "cstl_debate",
     "cstl_no_adjudicator",
     "cstl_majority_vote",
+    "stl_self_consistency",
 ]
 
 
@@ -42,6 +43,8 @@ class GenerationConfig(BaseModel):
     top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     do_sample: bool = False
     repair_retries: int = Field(default=1, ge=0, le=2)
+    # Upstream STL performs no retry; keep False for faithful paper-baseline comparisons.
+    stl_retry: bool = False
 
 
 class DebateConfig(BaseModel):
@@ -52,6 +55,10 @@ class DebateConfig(BaseModel):
     no_debate_selection: Literal[
         "adjudicator_or_confidence", "agent_a_first", "confidence"
     ] = "adjudicator_or_confidence"
+    # stl_self_consistency baseline: N sampled STL answers + majority vote.
+    # Default 6 roughly matches cstl_debate's ~6 model calls per sample (compute-matched).
+    self_consistency_samples: int = Field(default=6, ge=1, le=32)
+    self_consistency_temperature: float = Field(default=0.7, gt=0.0, le=2.0)
 
 
 class AcceptanceConfig(BaseModel):

@@ -88,14 +88,19 @@ class ChallengerAgent(BaseAgent):
         self,
         sample: SampleInput,
         image: Any,
-        target_response: AgentResponse,
-        own_initial: AgentResponse,
+        target_response: AgentResponse | RevisionResponse,
+        own_initial: AgentResponse | RevisionResponse,
+        round_index: int = 1,
     ) -> tuple[ChallengeResponse, list[GenerationMetadata]]:
-        """Challenge Agent A's claims using image-grounded reasoning."""
+        """Challenge Agent A's latest claims using image-grounded reasoning.
+
+        Round 1 targets Agent A's initial response; later rounds target its latest revision.
+        """
         prompt = build_challenger_prompt(
             question_and_choices=sample.format_question_and_choices(),
             agent_a_response=target_response.model_dump(exclude={"raw_output"}),
             agent_b_initial=own_initial.model_dump(exclude={"raw_output"}),
+            is_followup_round=round_index > 1,
         )
         version = PROMPT_VERSIONS["agent_b_challenge"]
         return self._invoke_structured(

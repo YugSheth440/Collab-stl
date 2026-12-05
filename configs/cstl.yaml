@@ -2,7 +2,7 @@
 # NOTE: Acceptance and confidence thresholds below are initial uncalibrated defaults;
 # tune them empirically on a held-out validation split before large runs.
 
-mode: cstl_debate  # original_stl | multi_agent_no_debate | cstl_debate | cstl_no_adjudicator | cstl_majority_vote
+mode: cstl_debate  # original_stl | multi_agent_no_debate | cstl_debate | cstl_no_adjudicator | cstl_majority_vote | stl_self_consistency
 
 model:
   backend: mock  # mock | qwen25_vl
@@ -22,11 +22,14 @@ generation:
   top_p: 0.9
   do_sample: false
   repair_retries: 1
+  stl_retry: false  # upstream STL has no retry; true = one repair attempt in original_stl mode
 
 debate:
   max_rounds: 1  # Number of challenge->revision cycles after Round 0 independent inference
   allow_early_stop: false
   no_debate_selection: adjudicator_or_confidence  # adjudicator_or_confidence | agent_a_first | confidence
+  self_consistency_samples: 6  # stl_self_consistency: N sampled STL answers (~matches debate calls)
+  self_consistency_temperature: 0.7
 
 acceptance:
   require_non_uncertain: true

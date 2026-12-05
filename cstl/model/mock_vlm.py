@@ -128,7 +128,7 @@ class MockVLM(VLMInterface):
             first_choice = f"({choices[0]})"
             second_choice = f"({choices[1]})" if len(choices) > 1 else first_choice
 
-        if role_tag == "stl_positive":
+        if role_tag == "stl_positive" or role_tag.startswith("stl_sc_"):
             return (
                 "CAPTION: The image shows clear visual cues relevant to the question.\n\n"
                 f"REASONING: Combining the observed object state with the question points to {first_choice}.\n\n"

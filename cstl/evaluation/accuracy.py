@@ -46,5 +46,8 @@ def compute_accuracy(
         "correct": correct,
         "missing_prediction": missing_pred,
         "accuracy": round(correct / total, 4) if total else 0.0,
+        # Accuracy over samples that produced a parseable answer (separates format failures
+        # from reasoning errors; report alongside strict accuracy, never instead of it).
+        "answered_accuracy": round(correct / (total - missing_pred), 4) if total - missing_pred else 0.0,
         "per_category": per_category_acc,
     }

@@ -146,8 +146,14 @@ def build_challenger_prompt(
     question_and_choices: str,
     agent_a_response: dict[str, Any],
     agent_b_initial: dict[str, Any],
+    is_followup_round: bool = False,
 ) -> str:
-    """Build Round 1 evidence-based challenge prompt for Agent B."""
+    """Build evidence-based challenge prompt for Agent B.
+
+    Round 1 shows both agents' initial responses; follow-up rounds show their latest revisions.
+    """
+    own_label = "Your Latest Revised Response" if is_followup_round else "Your Independent Initial Response"
+    target_label = "Agent A Latest Revised Response" if is_followup_round else "Agent A Initial Response"
     return (
         "Role: Agent B (Evidence-Based Challenger).\n"
         "Review the original image, your own independent first-pass response, and Agent A's response.\n"
@@ -173,8 +179,8 @@ def build_challenger_prompt(
         '  "confidence": 0.0\n'
         "}\n\n"
         f"Question:\n{question_and_choices.strip()}\n\n"
-        f"Your Independent Initial Response:\n{json.dumps(agent_b_initial, ensure_ascii=False, indent=2)}\n\n"
-        f"Agent A Initial Response:\n{json.dumps(agent_a_response, ensure_ascii=False, indent=2)}\n"
+        f"{own_label}:\n{json.dumps(agent_b_initial, ensure_ascii=False, indent=2)}\n\n"
+        f"{target_label}:\n{json.dumps(agent_a_response, ensure_ascii=False, indent=2)}\n"
     )
 
 

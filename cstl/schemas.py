@@ -238,6 +238,8 @@ class CollaborativeRationale(BaseModel):
     final_answer: str | None = None
     rounds_executed: int = 0
     call_metadata: list[GenerationMetadata] = Field(default_factory=list)
+    # Raw model text for free-form (non-JSON) modes such as original_stl, kept for parse diagnostics.
+    raw_outputs: list[str] = Field(default_factory=list)
     error: str | None = None
 
     @field_validator("final_answer")

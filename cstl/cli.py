@@ -158,8 +158,10 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     rat_metrics = compute_rationale_metrics(rationales)
     cost = compute_cost_metrics(rationales)
 
+    run_modes = sorted({r.mode for r in rationales})
     report = {
-        "mode": config.mode,
+        # Mode is taken from the prediction records themselves, not the config file.
+        "mode": run_modes[0] if len(run_modes) == 1 else run_modes,
         "model": config.model.model_name_or_path,
         "accuracy": acc,
         "debate": debate,
@@ -197,6 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "cstl_debate",
                     "cstl_no_adjudicator",
                     "cstl_majority_vote",
+                    "stl_self_consistency",
                 ],
             )
 

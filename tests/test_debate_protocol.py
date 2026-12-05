@@ -164,3 +164,92 @@ def test_unsupported_claims_not_converted_to_visual_facts():
     assert len(snap.visual_facts) == 0
     assert any(item.claim == "The box contains fragile glass." for item in snap.unsupported_claims)
     assert any(item.source_agents == ["agent_a"] for item in snap.supported_claims)
+
+
+def test_followup_round_challenges_latest_revision_not_initial():
+    mock = MockVLM()
+    cfg = CSTLConfig(debate=DebateConfig(max_rounds=2))
+    controller = DebateController(vlm=mock, config=cfg)
+
+    rationale = controller.run_sample(_sample())
+
+    challenge_calls = [c for c in mock.calls if c.role_tag == "agent_b_challenge"]
+    assert len(challenge_calls) == 2
+    # Round 1 sees initial responses.
+    assert "Agent A Initial Response" in challenge_calls[0].prompt
+    # Round 2 must see Agent A's round-1 revision, not its initial response again.
+    second = challenge_calls[1].prompt
+    assert "Agent A Latest Revised Response" in second
+    assert "Agent A Initial Response" not in second
+    rev_a_r1 = rationale.revisions_a[0]
+    assert rev_a_r1.what_changed_and_why in second
+    assert rationale.revisions_a[1].previous_answer == rev_a_r1.revised_answer
+
+
+def test_original_stl_no_retry_by_default_matches_upstream():
+    bad = "Sorry, I cannot answer."
+    mock = MockVLM(responses_by_role={"stl_positive": bad})
+    cfg = CSTLConfig(mode="original_stl")
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    assert [c.role_tag for c in mock.calls] == ["stl_positive"]
+    assert rationale.final_answer is None
+    assert rationale.error is not None
+
+
+def test_original_stl_retry_when_enabled():
+    good = "CAPTION: A scene.\n\nREASONING: Cue points to (b).\n\nCONCLUSION: (b)"
+    mock = MockVLM(responses_by_role={"stl_positive": "garbage", "stl_positive_retry": good})
+    cfg = CSTLConfig(mode="original_stl")
+    cfg.generation.stl_retry = True
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    assert [c.role_tag for c in mock.calls] == ["stl_positive", "stl_positive_retry"]
+    assert rationale.final_answer == "(b)"
+    assert rationale.error is None
+
+
+def test_original_stl_keeps_raw_output_for_diagnostics():
+    bad = "###CAPTION:[a scene]\n\n###"
+    mock = MockVLM(responses_by_role={"stl_positive": bad})
+    rationale = DebateController(vlm=mock, config=CSTLConfig(mode="original_stl")).run_sample(_sample())
+    assert rationale.raw_outputs == [bad]
+
+
+def _stl_text(choice: str) -> str:
+    return f"CAPTION: A scene.\n\nREASONING: Cue points to {choice}.\n\nCONCLUSION: {choice}"
+
+
+def test_self_consistency_majority_vote_is_compute_matched():
+    from cstl.model.mock_vlm import MockRule
+
+    answers = ["(b)", "garbage", "(a)", "(b)", "(c)", "(b)"]
+    rule = MockRule(
+        role_substring="stl_sc_",
+        response=lambda prompt, image, idx: answers[idx] if answers[idx] == "garbage" else _stl_text(answers[idx]),
+    )
+    mock = MockVLM(rules=[rule])
+    cfg = CSTLConfig(mode="stl_self_consistency")
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    assert len(mock.calls) == cfg.debate.self_consistency_samples == 6
+    assert all(c.role_tag.startswith("stl_sc_") for c in mock.calls)
+    assert rationale.final_answer == "(b)"
+    assert "(b)" in rationale.final_rationale
+    assert len(rationale.raw_outputs) == 6
+    assert rationale.error is None
+
+
+def test_self_consistency_handles_all_parse_failures_without_mutating_config():
+    from cstl.model.mock_vlm import MockRule
+
+    mock = MockVLM(rules=[MockRule(role_substring="stl_sc_", response="no sections here")])
+    cfg = CSTLConfig(mode="stl_self_consistency")
+    cfg.debate.self_consistency_samples = 3
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    assert len(mock.calls) == 3
+    assert rationale.final_answer is None
+    assert rationale.error is not None
+    # Sampling settings are applied to a copy; the shared greedy config stays untouched.
+    assert cfg.generation.do_sample is False

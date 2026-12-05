@@ -99,6 +99,8 @@ class DebateController:
             return self._run_cstl_debate(sample, img, use_adjudicator=False, majority_vote=False)
         if mode == "cstl_majority_vote":
             return self._run_cstl_debate(sample, img, use_adjudicator=False, majority_vote=True)
+        if mode == "stl_self_consistency":
+            return self._run_stl_self_consistency(sample, img)
 
         raise ValueError(f"Unsupported mode: {mode}")
 
@@ -125,9 +127,10 @@ class DebateController:
         )
 
         metadata = [result.metadata]
+        raw_outputs = [raw_text]
 
-        # Retry only when one or more required sections are missing.
-        if not (caption and rationale and choice):
+        # Optional (non-upstream) retry only when one or more required sections are missing.
+        if self.config.generation.stl_retry and not (caption and rationale and choice):
             repair_prompt = (
                 prompt
                 + "\n\n"
@@ -157,6 +160,7 @@ class DebateController:
             )
 
             metadata.append(retry_result.metadata)
+            raw_outputs.append(retry_result.text)
 
             # Use the retry only if it provides a complete valid response.
             if retry_caption and retry_rationale and retry_choice:
@@ -177,10 +181,78 @@ class DebateController:
             final_answer=choice,
             rounds_executed=0,
             call_metadata=metadata,
+            raw_outputs=raw_outputs,
             error=None if (caption and rationale and choice)
-            else "Failed to parse STL sections after retry",
+            else "Failed to parse STL sections",
         )
 
+
+    def _run_stl_self_consistency(
+        self, sample: SampleInput, image: Any
+    ) -> CollaborativeRationale:
+        """Compute-matched baseline: N sampled STL responses, majority vote over parsed answers.
+
+        Ties are broken by the answer that appeared first. The returned caption/rationale come
+        from the first sample whose answer equals the majority answer.
+        """
+        prompt = build_stl_positive_prompt(sample.format_question_and_choices())
+        version = PROMPT_VERSIONS["stl_positive"]
+        n = self.config.debate.self_consistency_samples
+        sampling_config = self.config.generation.model_copy(
+            update={
+                "do_sample": True,
+                "temperature": self.config.debate.self_consistency_temperature,
+            }
+        )
+
+        metadata: list[GenerationMetadata] = []
+        raw_outputs: list[str] = []
+        parsed: list[tuple[str, str, str]] = []  # (choice, caption, rationale)
+        for i in range(n):
+            result = self.vlm.generate(
+                image=image,
+                prompt=prompt,
+                generation_config=sampling_config,
+                conversation_context=None,
+                prompt_version=version,
+                role_tag=f"stl_sc_{i}",
+            )
+            metadata.append(result.metadata)
+            raw_outputs.append(result.text)
+            caption, rationale, choice = parse_original_stl_response(result.text, prompt)
+            if choice:
+                parsed.append((choice, caption, rationale))
+
+        final_answer: str | None = None
+        final_caption = ""
+        final_rationale = ""
+        if parsed:
+            counts = Counter(choice for choice, _, _ in parsed)
+            final_answer = counts.most_common(1)[0][0]
+            for choice, caption, rationale in parsed:
+                if choice == final_answer and caption and rationale:
+                    final_caption, final_rationale = caption, rationale
+                    break
+
+        complete = bool(final_answer and final_caption and final_rationale)
+        return CollaborativeRationale(
+            question_id=sample.question_id,
+            image_path=sample.image_path,
+            category=sample.category,
+            mode="stl_self_consistency",
+            model_name=self.vlm.model_name,
+            role_diversity_note=self.config.model.role_diversity_note,
+            prompt_versions={"stl_positive": version},
+            final_caption=final_caption,
+            final_rationale=final_rationale,
+            final_answer=final_answer,
+            rounds_executed=0,
+            call_metadata=metadata,
+            raw_outputs=raw_outputs,
+            error=None if complete else (
+                f"Only {len(parsed)}/{n} samples parsed; no complete majority rationale"
+            ),
+        )
 
     def _run_multi_agent_no_debate(self, sample: SampleInput, image: Any) -> CollaborativeRationale:
         all_meta: list[GenerationMetadata] = []
@@ -283,13 +355,14 @@ class DebateController:
         ):
             round_idx = rounds_executed + 1
 
-            # Round 1: Agent B receives Agent A's initial response (after B's initial is saved)
-            # and raises evidence-based challenges.
+            # Challenge step: Agent B receives Agent A's latest response (initial in round 1,
+            # previous revision in later rounds) together with its own latest position.
             challenge, meta_chal = self.agent_b.run_challenge(
                 sample=sample,
                 image=image,
-                target_response=init_a,
-                own_initial=init_b,
+                target_response=prev_a,
+                own_initial=prev_b,
+                round_index=round_idx,
             )
             all_meta.extend(meta_chal)
             challenges.append(challenge)
