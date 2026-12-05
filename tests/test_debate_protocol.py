@@ -253,3 +253,70 @@ def test_self_consistency_handles_all_parse_failures_without_mutating_config():
     assert rationale.error is not None
     # Sampling settings are applied to a copy; the shared greedy config stays untouched.
     assert cfg.generation.do_sample is False
+
+
+def _agent_json(answer: str, evidence: list[str] | None = None) -> str:
+    return json.dumps(
+        {
+            "caption": "A visible object.",
+            "observations": ["An object is visible."],
+            "inferences": [f"The object suggests {answer}."],
+            "reasoning": f"Visible cues support {answer}.",
+            "answer": answer,
+            "evidence": ["An object is visible."] if evidence is None else evidence,
+            "uncertainty": [],
+            "alternative_interpretations": [],
+            "confidence": 0.8,
+        }
+    )
+
+
+def test_selective_debate_skips_debate_when_round0_agrees():
+    mock = MockVLM(responses_by_role={"agent_a_init": _agent_json("(b)"), "agent_b_init": _agent_json("(b)")})
+    cfg = CSTLConfig(mode="cstl_selective_debate")
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    assert [c.role_tag for c in mock.calls] == ["agent_a_init", "agent_b_init"]
+    assert rationale.final_answer == "(b)"
+    assert rationale.rounds_executed == 0
+    assert rationale.adjudication is None
+    assert rationale.challenges == []
+    assert rationale.mode == "cstl_selective_debate"
+
+
+def test_selective_debate_runs_full_debate_when_round0_disagrees():
+    mock = MockVLM()  # default mock: Agent A answers (a), Agent B answers (b)
+    cfg = CSTLConfig(mode="cstl_selective_debate")
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    tags = [c.role_tag for c in mock.calls]
+    assert "agent_b_challenge" in tags and "agent_c_adjudicate" in tags
+    assert rationale.rounds_executed == 1
+    assert rationale.adjudication is not None
+
+
+def test_selective_debate_does_not_skip_when_both_answers_missing():
+    unparsable = "not json at all"
+    mock = MockVLM(responses_by_role={"agent_a_init": unparsable, "agent_b_init": unparsable})
+    cfg = CSTLConfig(mode="cstl_selective_debate")
+    cfg.generation.repair_retries = 0
+    rationale = DebateController(vlm=mock, config=cfg).run_sample(_sample())
+
+    assert "agent_c_adjudicate" in [c.role_tag for c in mock.calls]
+
+
+def test_selective_debate_agreement_filter_rules():
+    from cstl.config import AcceptanceConfig
+    from cstl.rationale.quality_filter import evaluate_rationale_quality
+
+    def run(evidence):
+        mock = MockVLM(responses_by_role={
+            "agent_a_init": _agent_json("(b)", evidence), "agent_b_init": _agent_json("(b)")})
+        return DebateController(vlm=mock, config=CSTLConfig(mode="cstl_selective_debate")).run_sample(_sample())
+
+    acc = AcceptanceConfig()
+    ok = evaluate_rationale_quality(run(None), "(b)", acc)
+    assert ok.eligible_positive, ok.reasons
+    assert "gold_mismatch" in evaluate_rationale_quality(run(None), "(a)", acc).reasons
+    no_ev = evaluate_rationale_quality(run([]), "(b)", acc)
+    assert "insufficient_supporting_evidence" in no_ev.reasons

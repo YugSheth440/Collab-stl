@@ -200,6 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "cstl_no_adjudicator",
                     "cstl_majority_vote",
                     "stl_self_consistency",
+                    "cstl_selective_debate",
                 ],
             )
 

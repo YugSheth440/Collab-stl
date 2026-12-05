@@ -60,6 +60,20 @@ def evaluate_rationale_quality(
             and adj.confidence < acceptance.min_adjudicator_confidence
         ):
             reasons.append("below_confidence_threshold")
+    elif rationale.mode == "cstl_selective_debate":
+        # Debate skipped because both independent agents agreed: require that agreement and
+        # at least the configured amount of cited evidence from Agent A.
+        init_a, init_b = rationale.initial_agent_a, rationale.initial_agent_b
+        agreed = (
+            init_a is not None
+            and init_b is not None
+            and normalize_choice_label(init_a.answer) == normalize_choice_label(init_b.answer)
+            == final_ans
+        )
+        if not agreed:
+            reasons.append("selective_debate_without_agreement")
+        elif len(init_a.evidence) < acceptance.min_supporting_evidence:
+            reasons.append("insufficient_supporting_evidence")
     elif rationale.mode == "cstl_no_adjudicator":
         # Without Agent C, require valid agreement already resolved into final_answer
         if not final_ans:

@@ -95,6 +95,10 @@ class DebateController:
             return self._run_multi_agent_no_debate(sample, img)
         if mode == "cstl_debate":
             return self._run_cstl_debate(sample, img, use_adjudicator=True, majority_vote=False)
+        if mode == "cstl_selective_debate":
+            return self._run_cstl_debate(
+                sample, img, use_adjudicator=True, majority_vote=False, skip_if_agree=True
+            )
         if mode == "cstl_no_adjudicator":
             return self._run_cstl_debate(sample, img, use_adjudicator=False, majority_vote=False)
         if mode == "cstl_majority_vote":
@@ -327,6 +331,7 @@ class DebateController:
         image: Any,
         use_adjudicator: bool,
         majority_vote: bool,
+        skip_if_agree: bool = False,
     ) -> CollaborativeRationale:
         all_meta: list[GenerationMetadata] = []
         ledger_mgr = EvidenceLedgerManager()
@@ -340,6 +345,31 @@ class DebateController:
         ledger_mgr.record_initial(init_a)
         ledger_mgr.record_initial(init_b)
         snapshots = [ledger_mgr.snapshot()]
+
+        # Selective debate: when both independent Round 0 answers agree, accept them without
+        # debate or adjudication (debating agreed answers mostly pressures agents into flipping).
+        ans_a0 = normalize_choice_label(init_a.answer)
+        if skip_if_agree and ans_a0 is not None and ans_a0 == normalize_choice_label(init_b.answer):
+            return CollaborativeRationale(
+                question_id=sample.question_id,
+                image_path=sample.image_path,
+                category=sample.category,
+                mode=self.config.mode,
+                model_name=self.vlm.model_name,
+                role_diversity_note=self.config.model.role_diversity_note,
+                prompt_versions={
+                    "agent_a_initial": init_a.prompt_version,
+                    "agent_b_initial": init_b.prompt_version,
+                },
+                initial_agent_a=init_a,
+                initial_agent_b=init_b,
+                ledger_snapshots=snapshots,
+                final_caption=init_a.caption,
+                final_rationale=init_a.reasoning,
+                final_answer=ans_a0,
+                rounds_executed=0,
+                call_metadata=all_meta,
+            )
 
         challenges: list[ChallengeResponse] = []
         revisions_a: list[RevisionResponse] = []

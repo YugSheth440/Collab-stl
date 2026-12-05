@@ -2,7 +2,7 @@
 # NOTE: Acceptance and confidence thresholds below are initial uncalibrated defaults;
 # tune them empirically on a held-out validation split before large runs.
 
-mode: cstl_debate  # original_stl | multi_agent_no_debate | cstl_debate | cstl_no_adjudicator | cstl_majority_vote | stl_self_consistency
+mode: cstl_debate  # original_stl | multi_agent_no_debate | cstl_debate | cstl_no_adjudicator | cstl_majority_vote | stl_self_consistency | cstl_selective_debate
 
 model:
   backend: mock  # mock | qwen25_vl
