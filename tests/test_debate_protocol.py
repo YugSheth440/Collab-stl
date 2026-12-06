@@ -320,3 +320,28 @@ def test_selective_debate_agreement_filter_rules():
     assert "gold_mismatch" in evaluate_rationale_quality(run(None), "(a)", acc).reasons
     no_ev = evaluate_rationale_quality(run([]), "(b)", acc)
     assert "insufficient_supporting_evidence" in no_ev.reasons
+
+
+def test_generator_resumes_from_partial_file(tmp_path):
+    """An interrupted run keeps finished samples and only runs the rest."""
+    from cstl.rationale.collaborative_generator import CollaborativeRationaleGenerator
+
+    samples = [_sample().model_copy(update={"question_id": qid}) for qid in ("q1", "q2", "q3")]
+    out = tmp_path / "debate_results.jsonl"
+    config = CSTLConfig(mode="original_stl")
+
+    first = CollaborativeRationaleGenerator(vlm=MockVLM(), config=config)
+    full = first.generate(samples=samples[:2], output_jsonl=out)
+    # Simulate an interruption: the finished samples only exist in the partial file.
+    partial = out.with_suffix(".partial.jsonl")
+    partial.write_text("\n".join(r.model_dump_json() for r in full) + "\n{broken", encoding="utf-8")
+    out.unlink()
+
+    vlm = MockVLM()
+    resumed = CollaborativeRationaleGenerator(vlm=vlm, config=config).generate(
+        samples=samples, output_jsonl=out
+    )
+    assert [r.question_id for r in resumed] == ["q1", "q2", "q3"]
+    assert len(vlm.calls) == 1  # only q3 was run
+    assert not partial.exists()
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 3
